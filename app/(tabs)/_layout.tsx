@@ -30,7 +30,11 @@ export default function TabLayout() {
         options={{
           title: "Home",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={color} />
+            <Ionicons
+              name="home-outline"
+              size={size}
+              color={color ?? theme.colors.textSecondary}
+            />
           ),
         }}
       />
@@ -40,7 +44,13 @@ export default function TabLayout() {
         options={{
           title: "Bookings",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-outline" size={size} color={color} />
+            <Ionicons
+              name="calendar-outline"
+              size={size}
+              color={
+                typeof color === "number" ? theme.colors.textSecondary : color
+              }
+            />
           ),
         }}
       />
@@ -50,7 +60,13 @@ export default function TabLayout() {
         options={{
           title: "My Queue",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="ticket-outline" size={size} color={color} />
+            <Ionicons
+              name="ticket-outline"
+              size={size}
+              color={
+                typeof color === "number" ? theme.colors.textSecondary : color
+              }
+            />
           ),
         }}
       />
