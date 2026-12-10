@@ -33,7 +33,11 @@ export default function TabLayout() {
             <Ionicons
               name="home-outline"
               size={size}
-              color={color ?? theme.colors.textSecondary}
+              color={
+                color != null && typeof color !== "number"
+                  ? color
+                  : theme.colors.textSecondary
+              }
             />
           ),
         }}
@@ -48,7 +52,9 @@ export default function TabLayout() {
               name="calendar-outline"
               size={size}
               color={
-                typeof color === "number" ? theme.colors.textSecondary : color
+                color != null && typeof color !== "number"
+                  ? color
+                  : theme.colors.textSecondary
               }
             />
           ),
@@ -64,7 +70,9 @@ export default function TabLayout() {
               name="ticket-outline"
               size={size}
               color={
-                typeof color === "number" ? theme.colors.textSecondary : color
+                color != null && typeof color !== "number"
+                  ? color
+                  : theme.colors.textSecondary
               }
             />
           ),
