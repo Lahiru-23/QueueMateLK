@@ -12,7 +12,10 @@ import {
 
 import theme from "@/constants/theme";
 import { getAppointments } from "@/services/appointmentService";
-import { getMyQueueTickets } from "@/services/queueService";
+import {
+  getEstimatedWaitingTime,
+  getMyQueueTickets,
+} from "@/services/queueService";
 
 type QueueTicket = {
   id: string;
@@ -148,6 +151,11 @@ export default function QueueScreen() {
   const status = ticket?.status ?? "Waiting";
   const isActive = status === "Waiting" || status === "Serving";
 
+  // Calculate estimated waiting time.
+  const estimatedWaitingTime = ticket
+    ? getEstimatedWaitingTime(ticket.business, ticket.queuePosition)
+    : 0;
+
   const statusColor =
     status === "Completed"
       ? theme.colors.success
@@ -180,7 +188,6 @@ export default function QueueScreen() {
           onPress={() => {
             setLoading(true);
             setError("");
-            // The screen refreshes when revisited.
           }}
         >
           <Text style={styles.retryButtonText}>Please reopen My Queue</Text>
@@ -217,6 +224,7 @@ export default function QueueScreen() {
           Track your appointment and queue ticket.
         </Text>
 
+        {/* Queue Ticket */}
         <View style={styles.ticketCard}>
           <View style={styles.ticketHeader}>
             <Text style={styles.ticketLabel}>YOUR QUEUE TICKET</Text>
@@ -252,6 +260,38 @@ export default function QueueScreen() {
           </View>
         </View>
 
+        {/* Estimated Waiting Time */}
+        {isActive && (
+          <View style={styles.waitingTimeCard}>
+            <View style={styles.waitingTimeIcon}>
+              <Ionicons
+                name="time-outline"
+                size={25}
+                color={theme.colors.primary}
+              />
+            </View>
+
+            <View style={styles.waitingTimeInfo}>
+              <Text style={styles.waitingTimeLabel}>
+                Estimated Waiting Time
+              </Text>
+
+              <Text style={styles.waitingTimeValue}>
+                {status === "Serving"
+                  ? "Your turn now"
+                  : estimatedWaitingTime === 0
+                    ? "You are next"
+                    : `About ${estimatedWaitingTime} minutes`}
+              </Text>
+
+              <Text style={styles.waitingTimeDescription}>
+                Based on average service duration.
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* Queue Status */}
         <View style={styles.progressCard}>
           <Text style={styles.sectionTitle}>Queue Status</Text>
 
@@ -294,6 +334,7 @@ export default function QueueScreen() {
           </View>
         </View>
 
+        {/* Appointment Details */}
         <View style={styles.detailsCard}>
           <Text style={styles.sectionTitle}>Appointment Details</Text>
 
@@ -340,6 +381,7 @@ export default function QueueScreen() {
           </View>
         </View>
 
+        {/* Information Notice */}
         <View style={styles.notice}>
           <Ionicons
             name="information-circle-outline"
@@ -347,8 +389,8 @@ export default function QueueScreen() {
             color={theme.colors.primary}
           />
           <Text style={styles.noticeText}>
-            Your queue ticket is loaded from Firebase. Live waiting time and
-            people-ahead information are not available yet.
+            Estimated waiting time is calculated using the average service
+            duration for this business. Actual waiting time may vary.
           </Text>
         </View>
       </ScrollView>
@@ -487,6 +529,43 @@ const styles = StyleSheet.create({
     width: 1,
     height: 42,
     backgroundColor: "#FFFFFF55",
+  },
+  waitingTimeCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: theme.colors.surface,
+    borderRadius: 18,
+    padding: 18,
+    marginTop: 15,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  waitingTimeIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: "#EAF1FF",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  waitingTimeInfo: {
+    flex: 1,
+    marginLeft: 14,
+  },
+  waitingTimeLabel: {
+    fontSize: 12,
+    color: theme.colors.textSecondary,
+  },
+  waitingTimeValue: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: theme.colors.primary,
+    marginTop: 4,
+  },
+  waitingTimeDescription: {
+    fontSize: 11,
+    color: theme.colors.textSecondary,
+    marginTop: 4,
   },
   progressCard: {
     backgroundColor: theme.colors.surface,

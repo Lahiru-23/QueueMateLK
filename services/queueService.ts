@@ -1,11 +1,11 @@
 import {
-    collection,
-    doc,
-    getDocs,
-    query,
-    runTransaction,
-    serverTimestamp,
-    where,
+  collection,
+  doc,
+  getDocs,
+  query,
+  runTransaction,
+  serverTimestamp,
+  where,
 } from "firebase/firestore";
 
 import { auth, db } from "@/constants/firebase";
@@ -129,4 +129,34 @@ export async function getMyQueueTickets() {
     id: document.id,
     ...document.data(),
   }));
+}
+
+// Get average service duration based on business
+export function getAverageServiceTime(business: string): number {
+  const businessName = business.trim().toLowerCase();
+
+  if (businessName === "lanka medical centre") {
+    return 10;
+  }
+
+  if (businessName === "glow beauty salon") {
+    return 30;
+  }
+
+  // Default service duration
+  return 10;
+}
+
+// Calculate estimated waiting time in minutes
+export function getEstimatedWaitingTime(
+  business: string,
+  queuePosition: number,
+): number {
+  if (queuePosition <= 1) {
+    return 0;
+  }
+
+  const averageServiceTime = getAverageServiceTime(business);
+
+  return (queuePosition - 1) * averageServiceTime;
 }
