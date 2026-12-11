@@ -5,6 +5,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  updateDoc,
   where,
 } from "firebase/firestore";
 
@@ -159,4 +160,28 @@ export function getEstimatedWaitingTime(
   const averageServiceTime = getAverageServiceTime(business);
 
   return (queuePosition - 1) * averageServiceTime;
+}
+// READ - Get all queue tickets (Admin only)
+export async function getAllQueueTickets() {
+  const queuesQuery = query(collection(db, "queues"));
+
+  const snapshot = await getDocs(queuesQuery);
+
+  return snapshot.docs.map((document) => ({
+    id: document.id,
+    ...document.data(),
+  }));
+}
+
+// UPDATE - Change queue ticket status (Admin only)
+export async function updateQueueTicketStatus(
+  queueId: string,
+  status: QueueStatus,
+) {
+  const queueRef = doc(db, "queues", queueId);
+
+  await updateDoc(queueRef, {
+    status,
+    updatedAt: serverTimestamp(),
+  });
 }
