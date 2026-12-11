@@ -1,8 +1,9 @@
 import {
-    addDoc,
     collection,
+    doc,
     getDocs,
     query,
+    runTransaction,
     serverTimestamp,
     where,
 } from "firebase/firestore";
@@ -12,15 +13,13 @@ import { auth, db } from "@/constants/firebase";
 // Queue status types
 export type QueueStatus = "Waiting" | "Serving" | "Completed" | "Cancelled";
 
-// Queue data structure
+// Input required to generate a queue ticket
 export type QueueInput = {
   appointmentId: string;
   business: string;
   service: string;
-  queueNumber: string;
-  peopleAhead: number;
-  estimatedWait: number;
-  status: QueueStatus;
+  appointmentDate: string; // YYYY-MM-DD
+  businessTimeZone?: string;
 };
 
 // Get logged-in user's ID
@@ -34,18 +33,85 @@ function getCurrentUserId(): string {
   return user.uid;
 }
 
-// CREATE - Add a queue ticket
+// Generate a safe business key
+function getBusinessKey(business: string): string {
+  const key = business
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
+  return key || "business";
+}
+
+// CREATE - Generate a daily queue ticket
 export async function addQueueTicket(queue: QueueInput) {
   const userId = getCurrentUserId();
 
-  const docRef = await addDoc(collection(db, "queues"), {
-    ...queue,
-    userId,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+  if (!queue.business.trim()) {
+    throw new Error("Business name is required.");
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(queue.appointmentDate)) {
+    throw new Error("Appointment date must use YYYY-MM-DD format.");
+  }
+
+  const businessKey = getBusinessKey(queue.business);
+
+  // Each business gets a separate counter for each date
+  const counterId = `${businessKey}_${queue.appointmentDate}`;
+
+  const counterRef = doc(db, "queueCounters", counterId);
+
+  // Generate a unique queue document reference
+  const queueRef = doc(collection(db, "queues"));
+
+  const businessTimeZone = queue.businessTimeZone || "Asia/Colombo";
+
+  // Transaction prevents duplicate queue numbers
+  const result = await runTransaction(db, async (transaction) => {
+    const counterSnapshot = await transaction.get(counterRef);
+
+    const lastNumber = counterSnapshot.exists()
+      ? counterSnapshot.data().lastNumber
+      : 0;
+
+    const nextNumber = lastNumber + 1;
+
+    const queueNumber = `Q${String(nextNumber).padStart(3, "0")}`;
+
+    // Update daily business counter
+    transaction.set(counterRef, {
+      business: queue.business,
+      queueDate: queue.appointmentDate,
+      businessTimeZone,
+      lastNumber: nextNumber,
+      updatedAt: serverTimestamp(),
+    });
+
+    // Save queue ticket
+    transaction.set(queueRef, {
+      appointmentId: queue.appointmentId,
+      business: queue.business,
+      service: queue.service,
+      userId,
+      queueNumber,
+      queuePosition: nextNumber,
+      queueDate: queue.appointmentDate,
+      businessTimeZone,
+      status: "Waiting" as QueueStatus,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return {
+      id: queueRef.id,
+      queueNumber,
+      queuePosition: nextNumber,
+    };
   });
 
-  return docRef.id;
+  return result;
 }
 
 // READ - Get current user's queue tickets
