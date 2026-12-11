@@ -1,6 +1,9 @@
 import theme from "@/constants/theme";
+import { useAuth } from "@/context/AuthContext";
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import {
+  Alert,
   Pressable,
   ScrollView,
   StatusBar,
@@ -35,6 +38,18 @@ const businesses = [
 ];
 
 export default function HomeScreen() {
+  const { logout } = useAuth();
+
+  const handleLogout = async () => {
+    try {
+      await logout();
+      router.replace("/(auth)/login");
+    } catch (error) {
+      console.log("Logout Error:", error);
+      Alert.alert("Logout Failed", "Please try again.");
+    }
+  };
+
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" />
@@ -52,14 +67,24 @@ export default function HomeScreen() {
             <Text style={styles.tagline}>Your time. Your turn.</Text>
           </View>
 
-          <Pressable style={styles.notificationButton}>
-            <Ionicons
-              name="notifications-outline"
-              size={23}
-              color={theme.colors.text}
-            />
-            <View style={styles.notificationDot} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable style={styles.notificationButton}>
+              <Ionicons
+                name="notifications-outline"
+                size={23}
+                color={theme.colors.text}
+              />
+              <View style={styles.notificationDot} />
+            </Pressable>
+
+            <Pressable style={styles.logoutButton} onPress={handleLogout}>
+              <Ionicons
+                name="log-out-outline"
+                size={21}
+                color={theme.colors.error}
+              />
+            </Pressable>
+          </View>
         </View>
 
         {/* Greeting */}
@@ -177,6 +202,11 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
   brand: {
     fontSize: 24,
     fontWeight: "800",
@@ -206,6 +236,16 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     backgroundColor: theme.colors.error,
+  },
+  logoutButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: theme.colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: theme.colors.border,
   },
   greetingSection: {
     marginTop: 30,
