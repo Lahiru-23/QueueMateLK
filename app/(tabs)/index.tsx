@@ -142,7 +142,19 @@ export default function HomeScreen() {
         </View>
 
         {businesses.map((business) => (
-          <Pressable key={business.name} style={styles.businessCard}>
+          <Pressable
+            key={business.name}
+            style={styles.businessCard}
+            onPress={() =>
+              router.push({
+                pathname: "/book-appointment",
+                params: {
+                  business: business.name,
+                  category: business.category,
+                },
+              })
+            }
+          >
             <View style={styles.businessIcon}>
               <Ionicons
                 name={business.icon}
