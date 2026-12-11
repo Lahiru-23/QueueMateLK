@@ -2,15 +2,15 @@ import { useAuth } from "@/context/AuthContext";
 import { Link, useRouter } from "expo-router";
 import { useState } from "react";
 import {
-    Alert,
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 
 export default function LoginScreen() {
@@ -30,10 +30,25 @@ export default function LoginScreen() {
     try {
       setLoading(true);
 
-      await signIn(email.trim(), password);
+      // Sign in and get the user's role from Firestore
+      const userRole = await signIn(email.trim(), password);
 
-      router.replace("/(tabs)");
+      console.log("Login User Role:", userRole);
+
+      // Navigate according to user role
+      if (userRole === "admin") {
+        router.replace("/admin");
+      } else if (userRole === "customer") {
+        router.replace("/(tabs)");
+      } else {
+        Alert.alert(
+          "Login Error",
+          "Your account role could not be identified.",
+        );
+      }
     } catch (error: any) {
+      console.error("Login Error:", error);
+
       let message = "Unable to sign in. Please try again.";
 
       if (
@@ -44,6 +59,15 @@ export default function LoginScreen() {
         message = "Incorrect email or password.";
       } else if (error.code === "auth/invalid-email") {
         message = "Please enter a valid email address.";
+      } else if (error.message === "Invalid user role") {
+        message =
+          "Your account has an invalid role. Please contact the administrator.";
+      } else if (
+        error.code === "permission-denied" ||
+        error.code === "firestore/permission-denied"
+      ) {
+        message =
+          "Unable to access your account role. Please check Firestore permissions.";
       }
 
       Alert.alert("Login Failed", message);
@@ -68,11 +92,13 @@ export default function LoginScreen() {
 
         <View style={styles.form}>
           <Text style={styles.heading}>Welcome Back!</Text>
+
           <Text style={styles.subtitle}>
             Sign in to manage your appointments.
           </Text>
 
           <Text style={styles.label}>Email Address</Text>
+
           <TextInput
             style={styles.input}
             placeholder="Enter your email"
@@ -85,6 +111,7 @@ export default function LoginScreen() {
           />
 
           <Text style={styles.label}>Password</Text>
+
           <TextInput
             style={styles.input}
             placeholder="Enter your password"
@@ -106,6 +133,7 @@ export default function LoginScreen() {
 
           <View style={styles.footer}>
             <Text style={styles.footerText}>Don't have an account? </Text>
+
             <Link href="/(auth)/register" style={styles.link}>
               Sign Up
             </Link>
