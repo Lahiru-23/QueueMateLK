@@ -1,8 +1,211 @@
-import theme from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+
+import theme from "@/constants/theme";
+import { getAppointments } from "@/services/appointmentService";
+import { getMyQueueTickets } from "@/services/queueService";
+
+type QueueTicket = {
+  id: string;
+  appointmentId: string;
+  business: string;
+  service: string;
+  queueNumber: string;
+  queuePosition: number;
+  queueDate: string;
+  status: "Waiting" | "Serving" | "Completed" | "Cancelled";
+  createdAt?: {
+    toMillis?: () => number;
+  };
+};
+
+type Appointment = {
+  id: string;
+  date: string;
+  time: string;
+};
 
 export default function QueueScreen() {
+  const [ticket, setTicket] = useState<QueueTicket | null>(null);
+  const [appointment, setAppointment] = useState<Appointment | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // Load the user's latest queue ticket whenever this tab is opened.
+  useFocusEffect(
+    useCallback(() => {
+      let isActive = true;
+
+      async function loadQueue() {
+        try {
+          setLoading(true);
+          setError("");
+
+          const [queueTickets, appointments] = await Promise.all([
+            getMyQueueTickets(),
+            getAppointments(),
+          ]);
+
+          const tickets = queueTickets as QueueTicket[];
+
+          // Prefer an active ticket. Otherwise, show the latest ticket.
+          const activeTickets = tickets.filter(
+            (item) => item.status === "Waiting" || item.status === "Serving",
+          );
+
+          const availableTickets =
+            activeTickets.length > 0 ? activeTickets : tickets;
+
+          // Sort tickets by creation time, newest first.
+          availableTickets.sort((a, b) => {
+            const timeA = a.createdAt?.toMillis?.() ?? 0;
+            const timeB = b.createdAt?.toMillis?.() ?? 0;
+            return timeB - timeA;
+          });
+
+          const latestTicket = availableTickets[0] ?? null;
+
+          const matchingAppointment = latestTicket
+            ? ((appointments as Appointment[]).find(
+                (item) => item.id === latestTicket.appointmentId,
+              ) ?? null)
+            : null;
+
+          if (isActive) {
+            setTicket(latestTicket);
+            setAppointment(matchingAppointment);
+          }
+        } catch (err) {
+          console.error("Queue loading error:", err);
+
+          if (isActive) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : "Unable to load your queue ticket.",
+            );
+          }
+        } finally {
+          if (isActive) {
+            setLoading(false);
+          }
+        }
+      }
+
+      loadQueue();
+
+      return () => {
+        isActive = false;
+      };
+    }, []),
+  );
+
+  function formatDate(dateString: string) {
+    const [year, month, day] = dateString.split("-").map(Number);
+
+    if (!year || !month || !day) {
+      return dateString;
+    }
+
+    const date = new Date(year, month - 1, day);
+
+    return date.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  }
+
+  function formatTime(timeString: string) {
+    const [hours, minutes] = timeString.split(":").map(Number);
+
+    if (
+      !Number.isInteger(hours) ||
+      !Number.isInteger(minutes) ||
+      hours < 0 ||
+      hours > 23 ||
+      minutes < 0 ||
+      minutes > 59
+    ) {
+      return timeString;
+    }
+
+    const period = hours >= 12 ? "PM" : "AM";
+    const displayHours = hours % 12 || 12;
+
+    return `${displayHours}:${String(minutes).padStart(2, "0")} ${period}`;
+  }
+
+  const status = ticket?.status ?? "Waiting";
+  const isActive = status === "Waiting" || status === "Serving";
+
+  const statusColor =
+    status === "Completed"
+      ? theme.colors.success
+      : status === "Cancelled"
+        ? theme.colors.error
+        : theme.colors.success;
+
+  if (loading) {
+    return (
+      <View style={styles.centerContainer}>
+        <ActivityIndicator size="large" color={theme.colors.primary} />
+        <Text style={styles.stateText}>Loading your queue...</Text>
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.centerContainer}>
+        <Ionicons
+          name="alert-circle-outline"
+          size={42}
+          color={theme.colors.error}
+        />
+        <Text style={styles.stateTitle}>Unable to load queue</Text>
+        <Text style={styles.stateText}>{error}</Text>
+
+        <Pressable
+          style={styles.retryButton}
+          onPress={() => {
+            setLoading(true);
+            setError("");
+            // The screen refreshes when revisited.
+          }}
+        >
+          <Text style={styles.retryButtonText}>Please reopen My Queue</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (!ticket) {
+    return (
+      <View style={styles.centerContainer}>
+        <Ionicons
+          name="ticket-outline"
+          size={55}
+          color={theme.colors.primary}
+        />
+        <Text style={styles.stateTitle}>No Queue Ticket Yet</Text>
+        <Text style={styles.stateText}>
+          You haven't generated a queue ticket. Book an appointment to get your
+          queue number.
+        </Text>
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <ScrollView
@@ -11,56 +214,83 @@ export default function QueueScreen() {
       >
         <Text style={styles.heading}>My Queue</Text>
         <Text style={styles.subtitle}>
-          Track your appointment in real time.
+          Track your appointment and queue ticket.
         </Text>
 
         <View style={styles.ticketCard}>
           <View style={styles.ticketHeader}>
             <Text style={styles.ticketLabel}>YOUR QUEUE TICKET</Text>
+
             <View style={styles.activeBadge}>
-              <View style={styles.activeDot} />
-              <Text style={styles.activeText}>Active</Text>
+              <View
+                style={[styles.activeDot, { backgroundColor: statusColor }]}
+              />
+              <Text style={[styles.activeText, { color: statusColor }]}>
+                {status}
+              </Text>
             </View>
           </View>
 
-          <Text style={styles.queueNumber}>Q025</Text>
-          <Text style={styles.ticketBusiness}>Lanka Medical Centre</Text>
-          <Text style={styles.ticketService}>General Consultation</Text>
+          <Text style={styles.queueNumber}>{ticket.queueNumber}</Text>
+          <Text style={styles.ticketBusiness}>{ticket.business}</Text>
+          <Text style={styles.ticketService}>{ticket.service}</Text>
 
           <View style={styles.ticketDivider} />
 
           <View style={styles.queueStats}>
             <View style={styles.statItem}>
-              <Text style={styles.statNumber}>04</Text>
-              <Text style={styles.statLabel}>People Ahead</Text>
+              <Text style={styles.statNumber}>#{ticket.queuePosition}</Text>
+              <Text style={styles.statLabel}>Queue Position</Text>
             </View>
 
             <View style={styles.statDivider} />
 
             <View style={styles.statItem}>
-              <Text style={styles.statNumber}>18 min</Text>
-              <Text style={styles.statLabel}>Estimated Wait</Text>
+              <Text style={styles.statNumber}>{status}</Text>
+              <Text style={styles.statLabel}>Current Status</Text>
             </View>
           </View>
         </View>
 
         <View style={styles.progressCard}>
-          <Text style={styles.sectionTitle}>Queue Progress</Text>
+          <Text style={styles.sectionTitle}>Queue Status</Text>
 
-          <View style={styles.progressHeader}>
-            <Text style={styles.progressText}>
-              Your turn is getting closer!
-            </Text>
-            <Text style={styles.progressPercent}>75%</Text>
-          </View>
+          <View style={styles.statusRow}>
+            <Ionicons
+              name={
+                status === "Completed"
+                  ? "checkmark-circle"
+                  : status === "Cancelled"
+                    ? "close-circle"
+                    : status === "Serving"
+                      ? "time"
+                      : "hourglass-outline"
+              }
+              size={27}
+              color={statusColor}
+            />
 
-          <View style={styles.progressBackground}>
-            <View style={styles.progressFill} />
-          </View>
+            <View style={styles.statusInfo}>
+              <Text style={styles.statusTitle}>
+                {status === "Waiting"
+                  ? "You are in the waiting queue"
+                  : status === "Serving"
+                    ? "It is your turn!"
+                    : status === "Completed"
+                      ? "Appointment completed"
+                      : "Appointment cancelled"}
+              </Text>
 
-          <View style={styles.progressFooter}>
-            <Text style={styles.progressSmall}>Queue started</Text>
-            <Text style={styles.progressSmall}>Your turn</Text>
+              <Text style={styles.statusDescription}>
+                {status === "Waiting"
+                  ? "Please wait until the business calls your queue number."
+                  : status === "Serving"
+                    ? "Please proceed to the service counter."
+                    : status === "Completed"
+                      ? "Your queue appointment has been completed."
+                      : "This queue ticket is no longer active."}
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -75,7 +305,9 @@ export default function QueueScreen() {
             />
             <View style={styles.detailInfo}>
               <Text style={styles.detailLabel}>Date</Text>
-              <Text style={styles.detailValue}>12 December 2026</Text>
+              <Text style={styles.detailValue}>
+                {formatDate(appointment?.date ?? ticket.queueDate)}
+              </Text>
             </View>
           </View>
 
@@ -87,31 +319,26 @@ export default function QueueScreen() {
             />
             <View style={styles.detailInfo}>
               <Text style={styles.detailLabel}>Appointment Time</Text>
-              <Text style={styles.detailValue}>10:30 AM</Text>
+              <Text style={styles.detailValue}>
+                {appointment?.time
+                  ? formatTime(appointment.time)
+                  : "Not available"}
+              </Text>
             </View>
           </View>
 
           <View style={styles.detailRow}>
             <Ionicons
-              name="location-outline"
+              name="business-outline"
               size={19}
               color={theme.colors.primary}
             />
             <View style={styles.detailInfo}>
-              <Text style={styles.detailLabel}>Location</Text>
-              <Text style={styles.detailValue}>Colombo 03</Text>
+              <Text style={styles.detailLabel}>Business</Text>
+              <Text style={styles.detailValue}>{ticket.business}</Text>
             </View>
           </View>
         </View>
-
-        <Pressable style={styles.directionButton}>
-          <Ionicons
-            name="navigate-outline"
-            size={19}
-            color={theme.colors.white}
-          />
-          <Text style={styles.directionButtonText}>Get Directions</Text>
-        </Pressable>
 
         <View style={styles.notice}>
           <Ionicons
@@ -120,7 +347,8 @@ export default function QueueScreen() {
             color={theme.colors.primary}
           />
           <Text style={styles.noticeText}>
-            Queue position and waiting time are sample values for this UI.
+            Your queue ticket is loaded from Firebase. Live waiting time and
+            people-ahead information are not available yet.
           </Text>
         </View>
       </ScrollView>
@@ -136,6 +364,39 @@ const styles = StyleSheet.create({
   content: {
     padding: 20,
     paddingTop: 25,
+    paddingBottom: 30,
+  },
+  centerContainer: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 30,
+  },
+  stateTitle: {
+    fontSize: 19,
+    fontWeight: "800",
+    color: theme.colors.text,
+    marginTop: 16,
+    textAlign: "center",
+  },
+  stateText: {
+    fontSize: 14,
+    color: theme.colors.textSecondary,
+    marginTop: 10,
+    textAlign: "center",
+    lineHeight: 21,
+  },
+  retryButton: {
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 12,
+    marginTop: 20,
+  },
+  retryButtonText: {
+    color: theme.colors.white,
+    fontWeight: "700",
   },
   heading: {
     fontSize: 26,
@@ -177,10 +438,8 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: theme.colors.success,
   },
   activeText: {
-    color: theme.colors.success,
     fontSize: 11,
     fontWeight: "700",
   },
@@ -215,7 +474,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   statNumber: {
-    fontSize: 22,
+    fontSize: 18,
     fontWeight: "800",
     color: theme.colors.white,
   },
@@ -243,40 +502,24 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     marginBottom: 16,
   },
-  progressHeader: {
+  statusRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 12,
+    alignItems: "center",
+    gap: 12,
   },
-  progressText: {
-    fontSize: 12,
-    color: theme.colors.textSecondary,
+  statusInfo: {
+    flex: 1,
   },
-  progressPercent: {
-    fontSize: 12,
+  statusTitle: {
+    fontSize: 14,
     fontWeight: "700",
-    color: theme.colors.primary,
+    color: theme.colors.text,
   },
-  progressBackground: {
-    height: 9,
-    backgroundColor: "#E2E8F0",
-    borderRadius: 10,
-    overflow: "hidden",
-  },
-  progressFill: {
-    width: "75%",
-    height: "100%",
-    backgroundColor: theme.colors.primary,
-    borderRadius: 10,
-  },
-  progressFooter: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: 9,
-  },
-  progressSmall: {
-    fontSize: 10,
+  statusDescription: {
+    fontSize: 12,
     color: theme.colors.textSecondary,
+    marginTop: 5,
+    lineHeight: 18,
   },
   detailsCard: {
     backgroundColor: theme.colors.surface,
@@ -304,21 +547,6 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: theme.colors.text,
     marginTop: 4,
-  },
-  directionButton: {
-    height: 52,
-    backgroundColor: theme.colors.primary,
-    borderRadius: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 9,
-    marginTop: 20,
-  },
-  directionButtonText: {
-    color: theme.colors.white,
-    fontSize: 14,
-    fontWeight: "700",
   },
   notice: {
     flexDirection: "row",
