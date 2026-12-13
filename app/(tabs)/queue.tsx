@@ -11,103 +11,51 @@ import {
 } from "react-native";
 
 import theme from "@/constants/theme";
-import { getAppointments } from "@/services/appointmentService";
 import {
   getEstimatedWaitingTime,
-  getMyQueueTickets,
+  subscribeToMyQueueTickets,
+  type QueueTicket,
 } from "@/services/queueService";
-
-type QueueTicket = {
-  id: string;
-  appointmentId: string;
-  business: string;
-  service: string;
-  queueNumber: string;
-  queuePosition: number;
-  queueDate: string;
-  status: "Waiting" | "Serving" | "Completed" | "Cancelled";
-  createdAt?: {
-    toMillis?: () => number;
-  };
-};
-
-type Appointment = {
-  id: string;
-  date: string;
-  time: string;
-};
 
 export default function QueueScreen() {
   const [ticket, setTicket] = useState<QueueTicket | null>(null);
-  const [appointment, setAppointment] = useState<Appointment | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Load the user's latest queue ticket whenever this tab is opened.
+  // Listen for live queue updates.
   useFocusEffect(
     useCallback(() => {
-      let isActive = true;
+      setLoading(true);
+      setError("");
 
-      async function loadQueue() {
-        try {
-          setLoading(true);
-          setError("");
-
-          const [queueTickets, appointments] = await Promise.all([
-            getMyQueueTickets(),
-            getAppointments(),
-          ]);
-
-          const tickets = queueTickets as QueueTicket[];
-
-          // Prefer an active ticket. Otherwise, show the latest ticket.
+      const unsubscribe = subscribeToMyQueueTickets(
+        (tickets) => {
           const activeTickets = tickets.filter(
             (item) => item.status === "Waiting" || item.status === "Serving",
           );
 
-          const availableTickets =
-            activeTickets.length > 0 ? activeTickets : tickets;
-
-          // Sort tickets by creation time, newest first.
-          availableTickets.sort((a, b) => {
+          const sortedTickets = [...activeTickets].sort((a, b) => {
             const timeA = a.createdAt?.toMillis?.() ?? 0;
             const timeB = b.createdAt?.toMillis?.() ?? 0;
             return timeB - timeA;
           });
 
-          const latestTicket = availableTickets[0] ?? null;
-
-          const matchingAppointment = latestTicket
-            ? ((appointments as Appointment[]).find(
-                (item) => item.id === latestTicket.appointmentId,
-              ) ?? null)
-            : null;
-
-          if (isActive) {
-            setTicket(latestTicket);
-            setAppointment(matchingAppointment);
-          }
-        } catch (err) {
-          console.error("Queue loading error:", err);
-
-          if (isActive) {
-            setError(
-              err instanceof Error
-                ? err.message
-                : "Unable to load your queue ticket.",
-            );
-          }
-        } finally {
-          if (isActive) {
-            setLoading(false);
-          }
-        }
-      }
-
-      loadQueue();
+          setTicket(sortedTickets[0] ?? null);
+          setLoading(false);
+        },
+        (err) => {
+          console.error("Queue subscription error:", err);
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load queue information.",
+          );
+          setLoading(false);
+        },
+      );
 
       return () => {
-        isActive = false;
+        unsubscribe();
       };
     }, []),
   );
@@ -119,49 +67,25 @@ export default function QueueScreen() {
       return dateString;
     }
 
-    const date = new Date(year, month - 1, day);
-
-    return date.toLocaleDateString("en-GB", {
+    return new Date(year, month - 1, day).toLocaleDateString("en-GB", {
       day: "numeric",
       month: "long",
       year: "numeric",
     });
   }
 
-  function formatTime(timeString: string) {
-    const [hours, minutes] = timeString.split(":").map(Number);
-
-    if (
-      !Number.isInteger(hours) ||
-      !Number.isInteger(minutes) ||
-      hours < 0 ||
-      hours > 23 ||
-      minutes < 0 ||
-      minutes > 59
-    ) {
-      return timeString;
-    }
-
-    const period = hours >= 12 ? "PM" : "AM";
-    const displayHours = hours % 12 || 12;
-
-    return `${displayHours}:${String(minutes).padStart(2, "0")} ${period}`;
-  }
-
-  const status = ticket?.status ?? "Waiting";
-  const isActive = status === "Waiting" || status === "Serving";
-
-  // Calculate estimated waiting time.
   const estimatedWaitingTime = ticket
     ? getEstimatedWaitingTime(ticket.business, ticket.queuePosition)
     : 0;
 
   const statusColor =
-    status === "Completed"
+    ticket?.status === "Serving"
       ? theme.colors.success
-      : status === "Cancelled"
-        ? theme.colors.error
-        : theme.colors.success;
+      : ticket?.status === "Completed"
+        ? theme.colors.success
+        : ticket?.status === "Cancelled"
+          ? theme.colors.error
+          : theme.colors.warning;
 
   if (loading) {
     return (
@@ -177,7 +101,7 @@ export default function QueueScreen() {
       <View style={styles.centerContainer}>
         <Ionicons
           name="alert-circle-outline"
-          size={42}
+          size={45}
           color={theme.colors.error}
         />
         <Text style={styles.stateTitle}>Unable to load queue</Text>
@@ -186,11 +110,11 @@ export default function QueueScreen() {
         <Pressable
           style={styles.retryButton}
           onPress={() => {
-            setLoading(true);
             setError("");
+            setLoading(true);
           }}
         >
-          <Text style={styles.retryButtonText}>Please reopen My Queue</Text>
+          <Text style={styles.retryButtonText}>Reopen Queue Tab</Text>
         </Pressable>
       </View>
     );
@@ -201,13 +125,15 @@ export default function QueueScreen() {
       <View style={styles.centerContainer}>
         <Ionicons
           name="ticket-outline"
-          size={55}
+          size={60}
           color={theme.colors.primary}
         />
-        <Text style={styles.stateTitle}>No Queue Ticket Yet</Text>
+
+        <Text style={styles.stateTitle}>No Active Queue Ticket</Text>
+
         <Text style={styles.stateText}>
-          You haven't generated a queue ticket. Book an appointment to get your
-          queue number.
+          You don't have an active queue ticket yet. Please book an appointment
+          and scan the business QR code when you arrive to join the queue.
         </Text>
       </View>
     );
@@ -220,8 +146,9 @@ export default function QueueScreen() {
         contentContainerStyle={styles.content}
       >
         <Text style={styles.heading}>My Queue</Text>
+
         <Text style={styles.subtitle}>
-          Track your appointment and queue ticket.
+          Track your live queue position and appointment.
         </Text>
 
         {/* Queue Ticket */}
@@ -234,12 +161,13 @@ export default function QueueScreen() {
                 style={[styles.activeDot, { backgroundColor: statusColor }]}
               />
               <Text style={[styles.activeText, { color: statusColor }]}>
-                {status}
+                {ticket.status}
               </Text>
             </View>
           </View>
 
           <Text style={styles.queueNumber}>{ticket.queueNumber}</Text>
+
           <Text style={styles.ticketBusiness}>{ticket.business}</Text>
           <Text style={styles.ticketService}>{ticket.service}</Text>
 
@@ -254,42 +182,38 @@ export default function QueueScreen() {
             <View style={styles.statDivider} />
 
             <View style={styles.statItem}>
-              <Text style={styles.statNumber}>{status}</Text>
+              <Text style={styles.statNumber}>{ticket.status}</Text>
               <Text style={styles.statLabel}>Current Status</Text>
             </View>
           </View>
         </View>
 
         {/* Estimated Waiting Time */}
-        {isActive && (
-          <View style={styles.waitingTimeCard}>
-            <View style={styles.waitingTimeIcon}>
-              <Ionicons
-                name="time-outline"
-                size={25}
-                color={theme.colors.primary}
-              />
-            </View>
-
-            <View style={styles.waitingTimeInfo}>
-              <Text style={styles.waitingTimeLabel}>
-                Estimated Waiting Time
-              </Text>
-
-              <Text style={styles.waitingTimeValue}>
-                {status === "Serving"
-                  ? "Your turn now"
-                  : estimatedWaitingTime === 0
-                    ? "You are next"
-                    : `About ${estimatedWaitingTime} minutes`}
-              </Text>
-
-              <Text style={styles.waitingTimeDescription}>
-                Based on average service duration.
-              </Text>
-            </View>
+        <View style={styles.waitingTimeCard}>
+          <View style={styles.waitingTimeIcon}>
+            <Ionicons
+              name="time-outline"
+              size={25}
+              color={theme.colors.primary}
+            />
           </View>
-        )}
+
+          <View style={styles.waitingTimeInfo}>
+            <Text style={styles.waitingTimeLabel}>Estimated Waiting Time</Text>
+
+            <Text style={styles.waitingTimeValue}>
+              {ticket.status === "Serving"
+                ? "Your turn now"
+                : estimatedWaitingTime === 0
+                  ? "You are next"
+                  : `About ${estimatedWaitingTime} minutes`}
+            </Text>
+
+            <Text style={styles.waitingTimeDescription}>
+              Based on average service duration.
+            </Text>
+          </View>
+        </View>
 
         {/* Queue Status */}
         <View style={styles.progressCard}>
@@ -298,37 +222,33 @@ export default function QueueScreen() {
           <View style={styles.statusRow}>
             <Ionicons
               name={
-                status === "Completed"
-                  ? "checkmark-circle"
-                  : status === "Cancelled"
-                    ? "close-circle"
-                    : status === "Serving"
-                      ? "time"
+                ticket.status === "Serving"
+                  ? "time"
+                  : ticket.status === "Completed"
+                    ? "checkmark-circle"
+                    : ticket.status === "Cancelled"
+                      ? "close-circle"
                       : "hourglass-outline"
               }
-              size={27}
+              size={28}
               color={statusColor}
             />
 
             <View style={styles.statusInfo}>
               <Text style={styles.statusTitle}>
-                {status === "Waiting"
+                {ticket.status === "Waiting"
                   ? "You are in the waiting queue"
-                  : status === "Serving"
+                  : ticket.status === "Serving"
                     ? "It is your turn!"
-                    : status === "Completed"
-                      ? "Appointment completed"
-                      : "Appointment cancelled"}
+                    : ticket.status}
               </Text>
 
               <Text style={styles.statusDescription}>
-                {status === "Waiting"
+                {ticket.status === "Waiting"
                   ? "Please wait until the business calls your queue number."
-                  : status === "Serving"
+                  : ticket.status === "Serving"
                     ? "Please proceed to the service counter."
-                    : status === "Completed"
-                      ? "Your queue appointment has been completed."
-                      : "This queue ticket is no longer active."}
+                    : "Your queue status has been updated."}
               </Text>
             </View>
           </View>
@@ -336,34 +256,18 @@ export default function QueueScreen() {
 
         {/* Appointment Details */}
         <View style={styles.detailsCard}>
-          <Text style={styles.sectionTitle}>Appointment Details</Text>
+          <Text style={styles.sectionTitle}>Queue Details</Text>
 
           <View style={styles.detailRow}>
             <Ionicons
               name="calendar-outline"
-              size={19}
+              size={20}
               color={theme.colors.primary}
             />
             <View style={styles.detailInfo}>
-              <Text style={styles.detailLabel}>Date</Text>
+              <Text style={styles.detailLabel}>Queue Date</Text>
               <Text style={styles.detailValue}>
-                {formatDate(appointment?.date ?? ticket.queueDate)}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.detailRow}>
-            <Ionicons
-              name="time-outline"
-              size={19}
-              color={theme.colors.primary}
-            />
-            <View style={styles.detailInfo}>
-              <Text style={styles.detailLabel}>Appointment Time</Text>
-              <Text style={styles.detailValue}>
-                {appointment?.time
-                  ? formatTime(appointment.time)
-                  : "Not available"}
+                {formatDate(ticket.queueDate)}
               </Text>
             </View>
           </View>
@@ -371,7 +275,7 @@ export default function QueueScreen() {
           <View style={styles.detailRow}>
             <Ionicons
               name="business-outline"
-              size={19}
+              size={20}
               color={theme.colors.primary}
             />
             <View style={styles.detailInfo}>
@@ -379,9 +283,20 @@ export default function QueueScreen() {
               <Text style={styles.detailValue}>{ticket.business}</Text>
             </View>
           </View>
+
+          <View style={styles.detailRow}>
+            <Ionicons
+              name="construct-outline"
+              size={20}
+              color={theme.colors.primary}
+            />
+            <View style={styles.detailInfo}>
+              <Text style={styles.detailLabel}>Service</Text>
+              <Text style={styles.detailValue}>{ticket.service}</Text>
+            </View>
+          </View>
         </View>
 
-        {/* Information Notice */}
         <View style={styles.notice}>
           <Ionicons
             name="information-circle-outline"
@@ -389,8 +304,8 @@ export default function QueueScreen() {
             color={theme.colors.primary}
           />
           <Text style={styles.noticeText}>
-            Estimated waiting time is calculated using the average service
-            duration for this business. Actual waiting time may vary.
+            Queue information updates automatically. Estimated waiting time may
+            vary depending on actual service duration.
           </Text>
         </View>
       </ScrollView>

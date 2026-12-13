@@ -48,6 +48,12 @@ function RootLayoutNav() {
 
           <Stack.Screen name="admin" options={{ headerShown: false }} />
 
+          {/* Hide default header on Booking screen */}
+          <Stack.Screen
+            name="book-appointment"
+            options={{ headerShown: false }}
+          />
+
           <Stack.Screen name="modal" options={{ presentation: "modal" }} />
         </Stack>
       </ThemeProvider>

@@ -1,5 +1,6 @@
-import { useCallback, useState } from "react";
-
+import { Ionicons } from "@expo/vector-icons";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -9,9 +10,6 @@ import {
   Text,
   View,
 } from "react-native";
-
-import { Ionicons } from "@expo/vector-icons";
-import { router, useFocusEffect } from "expo-router";
 
 import theme from "@/constants/theme";
 import {
@@ -29,23 +27,20 @@ type Booking = {
   status: string;
 };
 
+type BookingFilter = "Upcoming" | "Completed" | "Cancelled";
+
 export default function BookingsScreen() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeFilter, setActiveFilter] = useState<
-    "Upcoming" | "Completed" | "Cancelled"
-  >("Upcoming");
+  const [activeFilter, setActiveFilter] = useState<BookingFilter>("Upcoming");
 
   const loadBookings = async () => {
     try {
       setLoading(true);
-
       const data = await getAppointments();
-
       setBookings(data as Booking[]);
     } catch (error) {
       console.error("Load bookings error:", error);
-
       Alert.alert("Error", "Unable to load your appointments.");
     } finally {
       setLoading(false);
@@ -58,6 +53,30 @@ export default function BookingsScreen() {
     }, []),
   );
 
+  const counts = useMemo(
+    () => ({
+      Upcoming: bookings.filter(
+        (item) => item.status === "Pending" || item.status === "Confirmed",
+      ).length,
+
+      Completed: bookings.filter((item) => item.status === "Completed").length,
+
+      Cancelled: bookings.filter((item) => item.status === "Cancelled").length,
+    }),
+    [bookings],
+  );
+
+  const filteredBookings = useMemo(() => {
+    return bookings.filter((booking) => {
+      if (activeFilter === "Upcoming") {
+        return booking.status === "Pending" || booking.status === "Confirmed";
+      }
+
+      return booking.status === activeFilter;
+    });
+  }, [bookings, activeFilter]);
+
+  // Delete Appointment
   const handleDelete = (booking: Booking) => {
     Alert.alert(
       "Delete Appointment",
@@ -74,14 +93,13 @@ export default function BookingsScreen() {
             try {
               await deleteAppointment(booking.id);
 
-              setBookings((currentBookings) =>
-                currentBookings.filter((item) => item.id !== booking.id),
+              setBookings((current) =>
+                current.filter((item) => item.id !== booking.id),
               );
 
               Alert.alert("Deleted", "Appointment deleted successfully.");
             } catch (error) {
               console.error("Delete error:", error);
-
               Alert.alert("Error", "Unable to delete this appointment.");
             }
           },
@@ -90,30 +108,49 @@ export default function BookingsScreen() {
     );
   };
 
-  const handleStatusUpdate = async (booking: Booking) => {
-    try {
-      await updateAppointment(booking.id, {
-        status: "Cancelled",
-      });
+  // Cancel Appointment
+  const handleStatusUpdate = (booking: Booking) => {
+    Alert.alert(
+      "Cancel Appointment",
+      `Are you sure you want to cancel your appointment at ${booking.business}?`,
+      [
+        {
+          text: "Keep Appointment",
+          style: "cancel",
+        },
+        {
+          text: "Yes, Cancel",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await updateAppointment(booking.id, {
+                status: "Cancelled",
+              });
 
-      setBookings((currentBookings) =>
-        currentBookings.map((item) =>
-          item.id === booking.id ? { ...item, status: "Cancelled" } : item,
-        ),
-      );
+              setBookings((current) =>
+                current.map((item) =>
+                  item.id === booking.id
+                    ? { ...item, status: "Cancelled" }
+                    : item,
+                ),
+              );
 
-      Alert.alert(
-        "Appointment Cancelled",
-        "Your appointment status has been updated.",
-      );
-    } catch (error) {
-      console.error("Status update error:", error);
-
-      Alert.alert("Error", "Unable to update appointment status.");
-    }
+              Alert.alert(
+                "Appointment Cancelled",
+                "Your appointment has been cancelled successfully.",
+              );
+            } catch (error) {
+              console.error("Status update error:", error);
+              Alert.alert("Error", "Unable to cancel this appointment.");
+            }
+          },
+        },
+      ],
+    );
   };
 
-  const handleComplete = async (booking: Booking) => {
+  // Complete Appointment
+  const handleComplete = (booking: Booking) => {
     Alert.alert(
       "Complete Appointment",
       "Are you sure you want to mark this appointment as completed?",
@@ -130,8 +167,8 @@ export default function BookingsScreen() {
                 status: "Completed",
               });
 
-              setBookings((currentBookings) =>
-                currentBookings.map((item) =>
+              setBookings((current) =>
+                current.map((item) =>
                   item.id === booking.id
                     ? { ...item, status: "Completed" }
                     : item,
@@ -144,7 +181,6 @@ export default function BookingsScreen() {
               );
             } catch (error) {
               console.error("Complete appointment error:", error);
-
               Alert.alert("Error", "Unable to complete this appointment.");
             }
           },
@@ -153,6 +189,7 @@ export default function BookingsScreen() {
     );
   };
 
+  // Edit Appointment
   const handleEdit = (booking: Booking) => {
     router.push({
       pathname: "/book-appointment",
@@ -165,252 +202,336 @@ export default function BookingsScreen() {
       },
     });
   };
-  const filteredBookings = bookings.filter((booking) => {
-    if (activeFilter === "Upcoming") {
-      return booking.status === "Pending" || booking.status === "Confirmed";
-    }
 
-    if (activeFilter === "Completed") {
-      return booking.status === "Completed";
-    }
+  // Status Badge Styling
+  const getStatusStyle = (status: string) => {
+    switch (status) {
+      case "Confirmed":
+        return {
+          badge: styles.confirmedBadge,
+          text: styles.confirmedText,
+          icon: "checkmark-circle" as const,
+          iconColor: theme.colors.success,
+        };
 
-    if (activeFilter === "Cancelled") {
-      return booking.status === "Cancelled";
-    }
+      case "Cancelled":
+        return {
+          badge: styles.cancelledBadge,
+          text: styles.cancelledText,
+          icon: "close-circle" as const,
+          iconColor: theme.colors.error,
+        };
 
-    return true;
-  });
+      case "Completed":
+        return {
+          badge: styles.completedBadge,
+          text: styles.completedText,
+          icon: "checkmark-done-circle" as const,
+          iconColor: theme.colors.success,
+        };
+
+      default:
+        return {
+          badge: styles.pendingBadge,
+          text: styles.pendingText,
+          icon: "time" as const,
+          iconColor: theme.colors.warning,
+        };
+    }
+  };
+
+  const filters: BookingFilter[] = ["Upcoming", "Completed", "Cancelled"];
+
   return (
     <View style={styles.container}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
-        <Text style={styles.heading}>My Bookings</Text>
-
-        <Text style={styles.subtitle}>Manage your upcoming appointments.</Text>
-
-        <View style={styles.filterRow}>
-          <Pressable
-            style={
-              activeFilter === "Upcoming"
-                ? styles.activeFilter
-                : styles.inactiveFilter
-            }
-            onPress={() => setActiveFilter("Upcoming")}
-          >
-            <Text
-              style={
-                activeFilter === "Upcoming"
-                  ? styles.activeFilterText
-                  : styles.inactiveFilterText
-              }
-            >
-              Upcoming
+        {/* Header */}
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.heading}>My Bookings</Text>
+            <Text style={styles.subtitle}>
+              Manage your appointments in one place.
             </Text>
-          </Pressable>
+          </View>
 
           <Pressable
-            style={
-              activeFilter === "Completed"
-                ? styles.activeFilter
-                : styles.inactiveFilter
-            }
-            onPress={() => setActiveFilter("Completed")}
+            style={styles.refreshIconButton}
+            onPress={loadBookings}
+            disabled={loading}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh bookings"
           >
-            <Text
-              style={
-                activeFilter === "Completed"
-                  ? styles.activeFilterText
-                  : styles.inactiveFilterText
-              }
-            >
-              Completed
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={
-              activeFilter === "Cancelled"
-                ? styles.activeFilter
-                : styles.inactiveFilter
-            }
-            onPress={() => setActiveFilter("Cancelled")}
-          >
-            <Text
-              style={
-                activeFilter === "Cancelled"
-                  ? styles.activeFilterText
-                  : styles.inactiveFilterText
-              }
-            >
-              Cancelled
-            </Text>
+            <Ionicons
+              name="refresh-outline"
+              size={21}
+              color={theme.colors.primary}
+            />
           </Pressable>
         </View>
 
-        <Text style={styles.sectionTitle}>My Appointments</Text>
-
-        {loading ? (
-          <ActivityIndicator
-            size="large"
-            color={theme.colors.primary}
-            style={styles.loader}
-          />
-        ) : filteredBookings.length === 0 ? (
-          <View style={styles.infoBox}>
-            <Ionicons
-              name="information-circle-outline"
-              size={20}
-              color={theme.colors.primary}
-            />
-
-            <Text style={styles.infoText}>
-              No appointments yet. Your bookings will appear here after you make
-              a booking.
-            </Text>
+        {/* Booking Summary */}
+        <View style={styles.summaryCard}>
+          <View style={styles.summaryIcon}>
+            <Ionicons name="calendar" size={25} color="#FFFFFF" />
           </View>
-        ) : (
-          filteredBookings.map((booking) => (
-            <View key={booking.id} style={styles.bookingCard}>
-              <View style={styles.cardTop}>
-                <View style={styles.businessIcon}>
-                  <Ionicons
-                    name="calendar-outline"
-                    size={25}
-                    color={theme.colors.primary}
-                  />
-                </View>
 
-                <View style={styles.businessInfo}>
-                  <Text style={styles.businessName}>{booking.business}</Text>
+          <View style={styles.summaryInfo}>
+            <Text style={styles.summaryLabel}>Total Appointments</Text>
+            <Text style={styles.summaryNumber}>{bookings.length}</Text>
+          </View>
 
-                  <Text style={styles.serviceName}>{booking.service}</Text>
-                </View>
-              </View>
+          <View style={styles.summaryRight}>
+            <Text style={styles.summarySmallLabel}>Upcoming</Text>
+            <Text style={styles.summarySmallNumber}>{counts.Upcoming}</Text>
+          </View>
+        </View>
 
-              <View style={styles.divider} />
+        {/* Filters */}
+        <View style={styles.filterHeader}>
+          <Text style={styles.sectionTitle}>Your Appointments</Text>
+          <Text style={styles.resultCount}>
+            {filteredBookings.length} found
+          </Text>
+        </View>
 
-              <View style={styles.detailRow}>
-                <Ionicons
-                  name="calendar-outline"
-                  size={17}
-                  color={theme.colors.textSecondary}
-                />
+        <View style={styles.filterRow}>
+          {filters.map((filter) => {
+            const selected = activeFilter === filter;
 
-                <Text style={styles.detailText}>{booking.date}</Text>
-              </View>
-
-              <View style={styles.detailRow}>
-                <Ionicons
-                  name="time-outline"
-                  size={17}
-                  color={theme.colors.textSecondary}
-                />
-
-                <Text style={styles.detailText}>{booking.time}</Text>
-              </View>
-
-              <View style={styles.cardBottom}>
-                <Text style={styles.bookingId}>ID: {booking.id}</Text>
+            return (
+              <Pressable
+                key={filter}
+                style={[styles.filterButton, selected && styles.activeFilter]}
+                onPress={() => setActiveFilter(filter)}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+              >
+                <Text
+                  style={[
+                    styles.filterText,
+                    selected && styles.activeFilterText,
+                  ]}
+                >
+                  {filter}
+                </Text>
 
                 <View
                   style={[
-                    styles.statusBadge,
-                    booking.status === "Confirmed"
-                      ? styles.confirmedBadge
-                      : booking.status === "Cancelled"
-                        ? styles.cancelledBadge
-                        : booking.status === "Completed"
-                          ? styles.completedBadge
-                          : styles.pendingBadge,
+                    styles.filterCount,
+                    selected && styles.activeFilterCount,
                   ]}
                 >
                   <Text
                     style={[
-                      styles.statusText,
-                      booking.status === "Confirmed"
-                        ? styles.confirmedText
-                        : booking.status === "Cancelled"
-                          ? styles.cancelledText
-                          : booking.status === "Completed"
-                            ? styles.completedText
-                            : styles.pendingText,
+                      styles.filterCountText,
+                      selected && styles.activeFilterCountText,
                     ]}
                   >
-                    {booking.status}
+                    {counts[filter]}
                   </Text>
                 </View>
-              </View>
+              </Pressable>
+            );
+          })}
+        </View>
 
-              <View style={styles.actionRow}>
-                <Pressable
-                  style={styles.editButton}
-                  onPress={() => handleEdit(booking)}
-                >
-                  <Ionicons
-                    name="create-outline"
-                    size={17}
-                    color={theme.colors.primary}
-                  />
-                  <Text style={styles.editText}>Edit</Text>
-                </Pressable>
-
-                {booking.status !== "Cancelled" &&
-                  booking.status !== "Completed" && (
-                    <Pressable
-                      style={styles.cancelButton}
-                      onPress={() => handleStatusUpdate(booking)}
-                    >
-                      <Ionicons
-                        name="close-circle-outline"
-                        size={17}
-                        color={theme.colors.warning}
-                      />
-                      <Text style={styles.cancelText}>Cancel</Text>
-                    </Pressable>
-                  )}
-                {booking.status !== "Cancelled" &&
-                  booking.status !== "Completed" && (
-                    <Pressable
-                      style={styles.completeButton}
-                      onPress={() => handleComplete(booking)}
-                    >
-                      <Ionicons
-                        name="checkmark-circle-outline"
-                        size={17}
-                        color={theme.colors.success}
-                      />
-                      <Text style={styles.completeText}>Complete</Text>
-                    </Pressable>
-                  )}
-                <Pressable
-                  style={styles.deleteButton}
-                  onPress={() => handleDelete(booking)}
-                >
-                  <Ionicons
-                    name="trash-outline"
-                    size={17}
-                    color={theme.colors.error}
-                  />
-                  <Text style={styles.deleteText}>Delete</Text>
-                </Pressable>
-              </View>
+        {/* Loading / Empty State / Booking Cards */}
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={theme.colors.primary} />
+            <Text style={styles.loadingText}>Loading your bookings...</Text>
+          </View>
+        ) : filteredBookings.length === 0 ? (
+          <View style={styles.emptyState}>
+            <View style={styles.emptyIcon}>
+              <Ionicons
+                name="calendar-outline"
+                size={35}
+                color={theme.colors.primary}
+              />
             </View>
-          ))
+
+            <Text style={styles.emptyTitle}>
+              No {activeFilter.toLowerCase()} bookings
+            </Text>
+
+            <Text style={styles.emptyMessage}>
+              {activeFilter === "Upcoming"
+                ? "Your upcoming appointments will appear here after you make a booking."
+                : `You don't have any ${activeFilter.toLowerCase()} appointments yet.`}
+            </Text>
+
+            {activeFilter === "Upcoming" && (
+              <Pressable
+                style={styles.bookNowButton}
+                onPress={() => router.push("/")}
+              >
+                <Text style={styles.bookNowText}>Explore Services</Text>
+                <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
+              </Pressable>
+            )}
+          </View>
+        ) : (
+          filteredBookings.map((booking) => {
+            const statusStyle = getStatusStyle(booking.status);
+
+            return (
+              <View key={booking.id} style={styles.bookingCard}>
+                {/* Business Information */}
+                <View style={styles.cardTop}>
+                  <View style={styles.businessIcon}>
+                    <Ionicons
+                      name="calendar-outline"
+                      size={26}
+                      color={theme.colors.primary}
+                    />
+                  </View>
+
+                  <View style={styles.businessInfo}>
+                    <Text style={styles.businessName}>{booking.business}</Text>
+
+                    <Text style={styles.serviceName}>{booking.service}</Text>
+                  </View>
+
+                  <View style={[styles.statusBadge, statusStyle.badge]}>
+                    <Ionicons
+                      name={statusStyle.icon}
+                      size={13}
+                      color={statusStyle.iconColor}
+                    />
+                    <Text style={[styles.statusText, statusStyle.text]}>
+                      {booking.status}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.divider} />
+
+                {/* Date and Time */}
+                <View style={styles.detailsContainer}>
+                  <View style={styles.detailItem}>
+                    <View style={styles.detailIcon}>
+                      <Ionicons
+                        name="calendar-outline"
+                        size={17}
+                        color={theme.colors.primary}
+                      />
+                    </View>
+
+                    <View>
+                      <Text style={styles.detailLabel}>DATE</Text>
+                      <Text style={styles.detailText}>{booking.date}</Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.detailItem}>
+                    <View style={styles.detailIcon}>
+                      <Ionicons
+                        name="time-outline"
+                        size={17}
+                        color={theme.colors.primary}
+                      />
+                    </View>
+
+                    <View>
+                      <Text style={styles.detailLabel}>TIME</Text>
+                      <Text style={styles.detailText}>{booking.time}</Text>
+                    </View>
+                  </View>
+                </View>
+
+                {/* Booking ID */}
+                <View style={styles.bookingIdRow}>
+                  <Text style={styles.bookingIdLabel}>BOOKING ID</Text>
+                  <Text style={styles.bookingId} numberOfLines={1}>
+                    {booking.id}
+                  </Text>
+                </View>
+
+                {/* Actions */}
+                <View style={styles.actionRow}>
+                  {booking.status !== "Cancelled" &&
+                    booking.status !== "Completed" && (
+                      <>
+                        <Pressable
+                          style={styles.editButton}
+                          onPress={() => handleEdit(booking)}
+                          accessibilityRole="button"
+                        >
+                          <Ionicons
+                            name="create-outline"
+                            size={17}
+                            color={theme.colors.primary}
+                          />
+                          <Text style={styles.editText}>Edit</Text>
+                        </Pressable>
+
+                        <Pressable
+                          style={styles.cancelButton}
+                          onPress={() => handleStatusUpdate(booking)}
+                          accessibilityRole="button"
+                        >
+                          <Ionicons
+                            name="close-circle-outline"
+                            size={17}
+                            color={theme.colors.warning}
+                          />
+                          <Text style={styles.cancelText}>Cancel</Text>
+                        </Pressable>
+
+                        <Pressable
+                          style={styles.completeButton}
+                          onPress={() => handleComplete(booking)}
+                          accessibilityRole="button"
+                        >
+                          <Ionicons
+                            name="checkmark-circle-outline"
+                            size={17}
+                            color={theme.colors.success}
+                          />
+                          <Text style={styles.completeText}>Complete</Text>
+                        </Pressable>
+                      </>
+                    )}
+
+                  <Pressable
+                    style={styles.deleteButton}
+                    onPress={() => handleDelete(booking)}
+                    accessibilityRole="button"
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={17}
+                      color={theme.colors.error}
+                    />
+                    <Text style={styles.deleteText}>Delete</Text>
+                  </Pressable>
+                </View>
+              </View>
+            );
+          })
         )}
 
+        {/* Refresh Button */}
         {!loading && (
-          <Pressable style={styles.refreshButton} onPress={loadBookings}>
+          <Pressable
+            style={styles.refreshButton}
+            onPress={loadBookings}
+            accessibilityRole="button"
+          >
             <Ionicons
               name="refresh-outline"
               size={17}
               color={theme.colors.primary}
             />
-
             <Text style={styles.refreshText}>Refresh Bookings</Text>
           </Pressable>
         )}
+
+        <View style={styles.bottomSpace} />
       </ScrollView>
     </View>
   );
@@ -423,9 +544,16 @@ const styles = StyleSheet.create({
   },
 
   content: {
-    padding: 20,
+    paddingHorizontal: 20,
     paddingTop: 25,
     paddingBottom: 35,
+  },
+
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 23,
   },
 
   heading: {
@@ -435,61 +563,169 @@ const styles = StyleSheet.create({
   },
 
   subtitle: {
-    fontSize: 14,
+    fontSize: 13,
     color: theme.colors.textSecondary,
-    marginTop: 7,
+    marginTop: 6,
   },
 
-  filterRow: {
-    flexDirection: "row",
-    gap: 9,
-    marginTop: 25,
-    marginBottom: 25,
-  },
-
-  activeFilter: {
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: 17,
-    paddingVertical: 10,
-    borderRadius: 20,
-  },
-
-  activeFilterText: {
-    color: theme.colors.white,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-
-  inactiveFilter: {
+  refreshIconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     backgroundColor: theme.colors.surface,
-    paddingHorizontal: 17,
-    paddingVertical: 10,
-    borderRadius: 20,
     borderWidth: 1,
     borderColor: theme.colors.border,
+    alignItems: "center",
+    justifyContent: "center",
   },
 
-  inactiveFilterText: {
-    color: theme.colors.textSecondary,
+  summaryCard: {
+    backgroundColor: theme.colors.primary,
+    borderRadius: 20,
+    padding: 19,
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 28,
+  },
+
+  summaryIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 15,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  summaryInfo: {
+    flex: 1,
+    marginLeft: 13,
+  },
+
+  summaryLabel: {
+    color: "#DCE7FF",
     fontSize: 12,
     fontWeight: "600",
   },
 
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: "700",
-    color: theme.colors.text,
+  summaryNumber: {
+    color: "#FFFFFF",
+    fontSize: 27,
+    fontWeight: "800",
+    marginTop: 3,
+  },
+
+  summaryRight: {
+    alignItems: "flex-end",
+    borderLeftWidth: 1,
+    borderLeftColor: "rgba(255,255,255,0.25)",
+    paddingLeft: 17,
+  },
+
+  summarySmallLabel: {
+    color: "#DCE7FF",
+    fontSize: 11,
+  },
+
+  summarySmallNumber: {
+    color: "#FFFFFF",
+    fontSize: 23,
+    fontWeight: "800",
+    marginTop: 3,
+  },
+
+  filterHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: 15,
   },
 
-  loader: {
-    marginTop: 30,
-    marginBottom: 30,
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: theme.colors.text,
+  },
+
+  resultCount: {
+    fontSize: 12,
+    color: theme.colors.textSecondary,
+  },
+
+  filterRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 22,
+  },
+
+  filterButton: {
+    flex: 1,
+    minHeight: 43,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    backgroundColor: theme.colors.surface,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingHorizontal: 5,
+  },
+
+  activeFilter: {
+    backgroundColor: theme.colors.primary,
+    borderColor: theme.colors.primary,
+  },
+
+  filterText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: theme.colors.textSecondary,
+  },
+
+  activeFilterText: {
+    color: "#FFFFFF",
+  },
+
+  filterCount: {
+    minWidth: 19,
+    height: 19,
+    borderRadius: 10,
+    backgroundColor: "#EAF1FF",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+
+  activeFilterCount: {
+    backgroundColor: "rgba(255,255,255,0.2)",
+  },
+
+  filterCountText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: theme.colors.primary,
+  },
+
+  activeFilterCountText: {
+    color: "#FFFFFF",
+  },
+
+  loadingContainer: {
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 55,
+  },
+
+  loadingText: {
+    color: theme.colors.textSecondary,
+    fontSize: 13,
+    marginTop: 13,
   },
 
   bookingCard: {
     backgroundColor: theme.colors.surface,
-    borderRadius: theme.radius.lg,
+    borderRadius: 19,
     padding: 16,
     marginBottom: 15,
     borderWidth: 1,
@@ -499,12 +735,12 @@ const styles = StyleSheet.create({
   cardTop: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 13,
+    gap: 11,
   },
 
   businessIcon: {
-    width: 52,
-    height: 52,
+    width: 49,
+    height: 49,
     borderRadius: 15,
     backgroundColor: "#EAF1FF",
     alignItems: "center",
@@ -516,8 +752,8 @@ const styles = StyleSheet.create({
   },
 
   businessName: {
-    fontSize: 15,
-    fontWeight: "700",
+    fontSize: 14,
+    fontWeight: "800",
     color: theme.colors.text,
   },
 
@@ -527,172 +763,248 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
 
-  divider: {
-    height: 1,
-    backgroundColor: theme.colors.border,
-    marginVertical: 15,
-  },
-
-  detailRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-    marginBottom: 10,
-  },
-
-  detailText: {
-    fontSize: 13,
-    color: theme.colors.text,
-  },
-
-  cardBottom: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 5,
-  },
-
-  bookingId: {
-    fontSize: 11,
-    color: theme.colors.textSecondary,
-  },
-
   statusBadge: {
-    paddingHorizontal: 11,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 9,
+  },
+
+  statusText: {
+    fontSize: 10,
+    fontWeight: "800",
   },
 
   confirmedBadge: {
     backgroundColor: "#ECFDF3",
   },
 
-  pendingBadge: {
-    backgroundColor: "#FFF7E6",
-  },
-
-  cancelledBadge: {
-    backgroundColor: "#FEF2F2",
-  },
-
-  completedBadge: {
-    backgroundColor: "#EAF1FF",
-  },
-
-  statusText: {
-    fontSize: 11,
-    fontWeight: "700",
-  },
-
   confirmedText: {
     color: theme.colors.success,
+  },
+
+  pendingBadge: {
+    backgroundColor: "#FFF7E6",
   },
 
   pendingText: {
     color: theme.colors.warning,
   },
 
+  cancelledBadge: {
+    backgroundColor: "#FEF2F2",
+  },
+
   cancelledText: {
     color: theme.colors.error,
+  },
+
+  completedBadge: {
+    backgroundColor: "#EAF1FF",
   },
 
   completedText: {
     color: theme.colors.primary,
   },
 
-  actionRow: {
+  divider: {
+    height: 1,
+    backgroundColor: theme.colors.border,
+    marginVertical: 16,
+  },
+
+  detailsContainer: {
+    flexDirection: "row",
+    gap: 20,
+  },
+
+  detailItem: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginTop: 16,
-    paddingTop: 13,
+    gap: 9,
+  },
+
+  detailIcon: {
+    width: 35,
+    height: 35,
+    borderRadius: 11,
+    backgroundColor: "#EAF1FF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  detailLabel: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: theme.colors.textSecondary,
+    letterSpacing: 0.7,
+  },
+
+  detailText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: theme.colors.text,
+    marginTop: 4,
+  },
+
+  bookingIdRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 17,
+    paddingTop: 12,
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
   },
 
+  bookingIdLabel: {
+    fontSize: 9,
+    fontWeight: "800",
+    color: theme.colors.textSecondary,
+    letterSpacing: 0.7,
+  },
+
+  bookingId: {
+    flex: 1,
+    textAlign: "right",
+    fontSize: 10,
+    color: theme.colors.textSecondary,
+  },
+
+  actionRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 15,
+  },
+
   editButton: {
+    flex: 1,
+    minWidth: "40%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
+    gap: 6,
     backgroundColor: "#EAF1FF",
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 9,
+    paddingVertical: 11,
+    borderRadius: 10,
   },
 
   editText: {
-    color: theme.colors.primary,
     fontSize: 12,
     fontWeight: "700",
+    color: theme.colors.primary,
   },
 
   cancelButton: {
+    flex: 1,
+    minWidth: "40%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
+    gap: 6,
     backgroundColor: "#FFF7E6",
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 9,
+    paddingVertical: 11,
+    borderRadius: 10,
   },
 
   cancelText: {
-    color: theme.colors.warning,
     fontSize: 12,
     fontWeight: "700",
+    color: theme.colors.warning,
   },
 
   completeButton: {
+    flex: 1,
+    minWidth: "40%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
+    gap: 6,
     backgroundColor: "#ECFDF3",
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    borderRadius: 9,
+    paddingVertical: 11,
+    borderRadius: 10,
   },
 
   completeText: {
-    color: theme.colors.success,
     fontSize: 12,
     fontWeight: "700",
+    color: theme.colors.success,
   },
 
   deleteButton: {
+    flex: 1,
+    minWidth: "40%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
+    gap: 6,
     backgroundColor: "#FEF2F2",
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 9,
+    paddingVertical: 11,
+    borderRadius: 10,
   },
 
   deleteText: {
-    color: theme.colors.error,
     fontSize: 12,
     fontWeight: "700",
+    color: theme.colors.error,
   },
 
-  infoBox: {
+  emptyState: {
+    alignItems: "center",
+    backgroundColor: theme.colors.surface,
+    borderRadius: 19,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingHorizontal: 25,
+    paddingVertical: 35,
+  },
+
+  emptyIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 23,
+    backgroundColor: "#EAF1FF",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
+
+  emptyTitle: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: theme.colors.text,
+    textAlign: "center",
+  },
+
+  emptyMessage: {
+    fontSize: 12,
+    lineHeight: 19,
+    color: theme.colors.textSecondary,
+    textAlign: "center",
+    marginTop: 8,
+  },
+
+  bookNowButton: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#EAF1FF",
-    padding: 13,
-    borderRadius: 12,
+    justifyContent: "center",
     gap: 9,
-    marginTop: 5,
+    backgroundColor: theme.colors.primary,
+    paddingHorizontal: 19,
+    paddingVertical: 12,
+    borderRadius: 11,
+    marginTop: 20,
   },
 
-  infoText: {
-    flex: 1,
+  bookNowText: {
+    color: "#FFFFFF",
     fontSize: 12,
-    color: theme.colors.text,
-    lineHeight: 18,
+    fontWeight: "800",
   },
 
   refreshButton: {
@@ -700,13 +1012,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    padding: 13,
-    marginTop: 10,
+    padding: 14,
+    marginTop: 8,
   },
 
   refreshText: {
     color: theme.colors.primary,
     fontSize: 13,
     fontWeight: "700",
+  },
+
+  bottomSpace: {
+    height: 20,
   },
 });
