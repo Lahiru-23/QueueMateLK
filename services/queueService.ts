@@ -12,6 +12,10 @@ import {
 
 import { auth, db } from "@/constants/firebase";
 
+// --------------------------------------------------
+// TYPES
+// --------------------------------------------------
+
 export type QueueStatus = "Waiting" | "Serving" | "Completed" | "Cancelled";
 
 export type QueueInput = {
@@ -33,12 +37,14 @@ export type QueueTicket = {
   queueDate: string;
   businessTimeZone: string;
   status: QueueStatus;
-  createdAt?: {
-    toMillis?: () => number;
-  };
+  createdAt?: { toMillis?: () => number };
   updatedAt?: unknown;
   checkInAt?: unknown;
 };
+
+// --------------------------------------------------
+// HELPER FUNCTIONS
+// --------------------------------------------------
 
 function getCurrentUserId(): string {
   const user = auth.currentUser;
@@ -51,16 +57,14 @@ function getCurrentUserId(): string {
 }
 
 function getBusinessKey(business: string): string {
-  const key = business
+  return business
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-
-  return key || "business";
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
 }
 
-function getTodayInTimeZone(timeZone: string): string {
+function getTodayInTimeZone(timeZone: string = "Asia/Colombo"): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
@@ -73,32 +77,30 @@ function getTodayInTimeZone(timeZone: string): string {
   const day = parts.find((part) => part.type === "day")?.value;
 
   if (!year || !month || !day) {
-    throw new Error("Unable to determine today's date.");
+    throw new Error("Unable to get today's date.");
   }
 
   return `${year}-${month}-${day}`;
 }
 
-// CHECK-IN - Validate appointment and generate one queue ticket.
-export async function checkInAppointment(
-  appointmentId: string,
-  qrBusiness: string,
-) {
+// --------------------------------------------------
+// INTERNAL CHECK-IN FUNCTION
+// --------------------------------------------------
+
+async function createQueueTicket(appointmentId: string, qrBusiness?: string) {
   const userId = getCurrentUserId();
 
-  if (!appointmentId.trim() || !qrBusiness.trim()) {
-    throw new Error("Invalid check-in information.");
+  if (!appointmentId.trim()) {
+    throw new Error("Invalid appointment information.");
   }
 
   const businessTimeZone = "Asia/Colombo";
   const today = getTodayInTimeZone(businessTimeZone);
 
   const appointmentRef = doc(db, "appointments", appointmentId);
-
-  // One queue ticket per appointment.
   const queueRef = doc(db, "queues", appointmentId);
 
-  const result = await runTransaction(db, async (transaction) => {
+  return runTransaction(db, async (transaction) => {
     const appointmentSnapshot = await transaction.get(appointmentRef);
 
     if (!appointmentSnapshot.exists()) {
@@ -111,11 +113,14 @@ export async function checkInAppointment(
       throw new Error("UNAUTHORIZED_APPOINTMENT");
     }
 
-    if (
-      appointment.business.trim().toLowerCase() !==
-      qrBusiness.trim().toLowerCase()
-    ) {
-      throw new Error("BUSINESS_MISMATCH");
+    if (qrBusiness !== undefined) {
+      if (
+        !qrBusiness.trim() ||
+        String(appointment.business).trim().toLowerCase() !==
+          qrBusiness.trim().toLowerCase()
+      ) {
+        throw new Error("BUSINESS_MISMATCH");
+      }
     }
 
     if (appointment.date !== today) {
@@ -129,7 +134,6 @@ export async function checkInAppointment(
       throw new Error("APPOINTMENT_NOT_ACTIVE");
     }
 
-    // Prevent duplicate check-ins.
     const existingTicket = await transaction.get(queueRef);
 
     if (existingTicket.exists()) {
@@ -138,8 +142,8 @@ export async function checkInAppointment(
 
     const businessKey = getBusinessKey(appointment.business);
     const counterId = `${businessKey}_${today}`;
-    const counterRef = doc(db, "queueCounters", counterId);
 
+    const counterRef = doc(db, "queueCounters", counterId);
     const counterSnapshot = await transaction.get(counterRef);
 
     const lastNumber = counterSnapshot.exists()
@@ -149,7 +153,6 @@ export async function checkInAppointment(
     const nextNumber = lastNumber + 1;
     const queueNumber = `Q${String(nextNumber).padStart(3, "0")}`;
 
-    // All reads are complete. Start writes.
     transaction.set(counterRef, {
       business: appointment.business,
       queueDate: today,
@@ -161,7 +164,7 @@ export async function checkInAppointment(
     transaction.set(queueRef, {
       appointmentId,
       business: appointment.business,
-      service: appointment.service,
+      service: appointment.service || "",
       userId,
       queueNumber,
       queuePosition: nextNumber,
@@ -171,6 +174,7 @@ export async function checkInAppointment(
       checkInAt: serverTimestamp(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
+      checkInMethod: qrBusiness !== undefined ? "qr" : "demo",
     });
 
     return {
@@ -181,71 +185,112 @@ export async function checkInAppointment(
       status: "Waiting" as QueueStatus,
     };
   });
-
-  return result;
 }
 
-// READ - Get current user's queue tickets.
+// --------------------------------------------------
+// QR CHECK-IN
+// --------------------------------------------------
+
+export async function checkInAppointment(
+  appointmentId: string,
+  qrBusiness: string,
+) {
+  if (!qrBusiness?.trim()) {
+    throw new Error("Invalid business QR code.");
+  }
+
+  return createQueueTicket(appointmentId, qrBusiness);
+}
+
+// --------------------------------------------------
+// DEMO CHECK-IN
+// --------------------------------------------------
+
+export async function demoCheckInAppointment(appointmentId: string) {
+  return createQueueTicket(appointmentId);
+}
+
+// --------------------------------------------------
+// GET MY QUEUE TICKETS
+// --------------------------------------------------
+
 export async function getMyQueueTickets(): Promise<QueueTicket[]> {
   const userId = getCurrentUserId();
 
-  const queuesQuery = query(
+  const queueQuery = query(
     collection(db, "queues"),
     where("userId", "==", userId),
   );
 
-  const snapshot = await getDocs(queuesQuery);
+  const snapshot = await getDocs(queueQuery);
 
-  return snapshot.docs.map((document) => ({
-    id: document.id,
-    ...document.data(),
-  })) as QueueTicket[];
+  const tickets: QueueTicket[] = snapshot.docs.map((item) => ({
+    id: item.id,
+    ...(item.data() as Omit<QueueTicket, "id">),
+  }));
+
+  return tickets.sort((a, b) => b.queueDate.localeCompare(a.queueDate));
 }
 
-// REAL-TIME - Listen for queue ticket changes.
+// --------------------------------------------------
+// REAL-TIME CUSTOMER QUEUE SUBSCRIPTION
+// --------------------------------------------------
+
 export function subscribeToMyQueueTickets(
   onUpdate: (tickets: QueueTicket[]) => void,
   onError?: (error: Error) => void,
 ): Unsubscribe {
   const userId = getCurrentUserId();
 
-  const queuesQuery = query(
+  const queueQuery = query(
     collection(db, "queues"),
     where("userId", "==", userId),
   );
 
   return onSnapshot(
-    queuesQuery,
+    queueQuery,
     (snapshot) => {
-      const tickets = snapshot.docs.map((document) => ({
-        id: document.id,
-        ...document.data(),
-      })) as QueueTicket[];
+      const tickets: QueueTicket[] = snapshot.docs.map((item) => ({
+        id: item.id,
+        ...(item.data() as Omit<QueueTicket, "id">),
+      }));
+
+      tickets.sort((a, b) => b.queueDate.localeCompare(a.queueDate));
 
       onUpdate(tickets);
     },
     (error) => {
-      onError?.(error);
+      if (onError) {
+        onError(error);
+      } else {
+        console.error("Queue subscription error:", error);
+      }
     },
   );
 }
 
-// Estimated average service duration in minutes.
-export function getAverageServiceTime(business: string): number {
-  const businessName = business.trim().toLowerCase();
+// --------------------------------------------------
+// AVERAGE SERVICE TIME
+// --------------------------------------------------
 
-  if (businessName === "lanka medical centre") {
+export function getAverageServiceTime(business: string): number {
+  const normalizedBusiness = business.trim().toLowerCase();
+
+  if (normalizedBusiness === "lanka medical centre") {
     return 10;
   }
 
-  if (businessName === "glow beauty salon") {
+  if (normalizedBusiness === "glow beauty salon") {
     return 30;
   }
 
   return 10;
 }
 
-// Estimated waiting time in minutes.
+// --------------------------------------------------
+// ESTIMATED WAITING TIME
+// --------------------------------------------------
+
 export function getEstimatedWaitingTime(
   business: string,
   queuePosition: number,
@@ -257,28 +302,77 @@ export function getEstimatedWaitingTime(
   return (queuePosition - 1) * getAverageServiceTime(business);
 }
 
-// READ - Get all queue tickets (Admin only).
-export async function getAllQueueTickets() {
-  const queuesQuery = query(collection(db, "queues"));
-  const snapshot = await getDocs(queuesQuery);
+// --------------------------------------------------
+// GET ALL QUEUE TICKETS - ADMIN
+// --------------------------------------------------
 
-  return snapshot.docs.map((document) => ({
-    id: document.id,
-    ...document.data(),
+export async function getAllQueueTickets(): Promise<QueueTicket[]> {
+  const snapshot = await getDocs(collection(db, "queues"));
+
+  const tickets: QueueTicket[] = snapshot.docs.map((item) => ({
+    id: item.id,
+    ...(item.data() as Omit<QueueTicket, "id">),
   }));
+
+  return tickets;
 }
 
-// UPDATE - Change queue ticket status (Admin only).
+// --------------------------------------------------
+// REAL-TIME ADMIN QUEUE SUBSCRIPTION
+// --------------------------------------------------
+
+export function subscribeToAllQueueTickets(
+  onUpdate: (tickets: QueueTicket[]) => void,
+  onError?: (error: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, "queues"),
+    (snapshot) => {
+      const tickets: QueueTicket[] = snapshot.docs.map((item) => ({
+        id: item.id,
+        ...(item.data() as Omit<QueueTicket, "id">),
+      }));
+
+      tickets.sort((a, b) => {
+        const dateComparison = a.queueDate.localeCompare(b.queueDate);
+
+        if (dateComparison !== 0) {
+          return dateComparison;
+        }
+
+        return a.queuePosition - b.queuePosition;
+      });
+
+      onUpdate(tickets);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+      } else {
+        console.error("Admin queue subscription error:", error);
+      }
+    },
+  );
+}
+
+// --------------------------------------------------
+// UPDATE QUEUE AND APPOINTMENT STATUS
+// --------------------------------------------------
+
 export async function updateQueueTicketStatus(
   queueId: string,
   status: QueueStatus,
-) {
+): Promise<void> {
+  if (!queueId.trim()) {
+    throw new Error("Invalid queue ticket.");
+  }
+
   const queueRef = doc(db, "queues", queueId);
 
   await runTransaction(db, async (transaction) => {
-    const queueSnapshot = await transaction.get(queueRef);
+    const ticketSnapshot = await transaction.get(queueRef);
 
-    if (!queueSnapshot.exists()) {
+    if (!ticketSnapshot.exists()) {
       throw new Error("QUEUE_TICKET_NOT_FOUND");
     }
 
