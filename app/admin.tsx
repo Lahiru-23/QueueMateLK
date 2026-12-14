@@ -1,7 +1,9 @@
 import { useAuth } from "@/context/AuthContext";
+
 import {
   getAllQueueTickets,
   QueueStatus,
+  subscribeToAllQueueTickets,
   updateQueueTicketStatus,
 } from "@/services/queueService";
 
@@ -39,7 +41,37 @@ export default function AdminDashboard() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  // Admin Logout
+  // ---------------------------------------------
+  // REAL-TIME QUEUE LISTENER
+  // ---------------------------------------------
+
+  useEffect(() => {
+    const unsubscribe = subscribeToAllQueueTickets(
+      (data) => {
+        setTickets(data);
+        setLoading(false);
+      },
+      (error) => {
+        console.error("Queue subscription error:", error);
+
+        setLoading(false);
+
+        Alert.alert(
+          "Queue Error",
+          "Unable to receive live queue updates. Please check Firestore Rules.",
+        );
+      },
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  // ---------------------------------------------
+  // ADMIN LOGOUT
+  // ---------------------------------------------
+
   async function handleLogout() {
     if (loggingOut) return;
 
@@ -58,7 +90,10 @@ export default function AdminDashboard() {
     }
   }
 
-  // Load all queue tickets
+  // ---------------------------------------------
+  // MANUAL REFRESH
+  // ---------------------------------------------
+
   async function loadQueueTickets() {
     try {
       setLoading(true);
@@ -90,37 +125,34 @@ export default function AdminDashboard() {
     }
   }
 
-  useEffect(() => {
-    loadQueueTickets();
-  }, []);
+  // ---------------------------------------------
+  // UPDATE QUEUE STATUS
+  // ---------------------------------------------
 
-  // Update ticket status
   async function handleStatusUpdate(queueId: string, status: QueueStatus) {
     try {
       setUpdatingId(queueId);
 
       await updateQueueTicketStatus(queueId, status);
 
-      setTickets((previousTickets) =>
-        previousTickets.map((ticket) =>
-          ticket.id === queueId ? { ...ticket, status } : ticket,
-        ),
-      );
-
+      // Firestore onSnapshot will automatically update tickets.
       Alert.alert("Success", `Queue status updated to ${status}.`);
     } catch (error) {
       console.error("Status update error:", error);
 
       Alert.alert(
         "Update Failed",
-        "Unable to update queue status. Check Firestore Rules.",
+        "Unable to update queue status. Check Firestore Rules and Admin permissions.",
       );
     } finally {
       setUpdatingId(null);
     }
   }
 
-  // Queue Statistics
+  // ---------------------------------------------
+  // QUEUE STATISTICS
+  // ---------------------------------------------
+
   const waitingCount = tickets.filter(
     (ticket) => ticket.status === "Waiting",
   ).length;
@@ -137,9 +169,14 @@ export default function AdminDashboard() {
     (ticket) => ticket.status === "Cancelled",
   ).length;
 
+  // ---------------------------------------------
+  // UI
+  // ---------------------------------------------
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
       {/* Dashboard Header */}
+
       <View style={styles.header}>
         <View style={styles.headerContent}>
           <Text style={styles.title}>Admin Dashboard</Text>
@@ -161,6 +198,7 @@ export default function AdminDashboard() {
       </View>
 
       {/* Queue Overview */}
+
       <Text style={styles.sectionTitle}>Queue Overview</Text>
 
       <View style={styles.statsContainer}>
@@ -190,6 +228,7 @@ export default function AdminDashboard() {
       </View>
 
       {/* Cancelled Count */}
+
       <View style={styles.cancelledSummary}>
         <Text style={styles.cancelledLabel}>Cancelled Tickets</Text>
 
@@ -197,6 +236,7 @@ export default function AdminDashboard() {
       </View>
 
       {/* Queue Tickets Header */}
+
       <View style={styles.queueHeader}>
         <Text style={styles.sectionTitle}>All Queue Tickets</Text>
 
@@ -212,6 +252,7 @@ export default function AdminDashboard() {
       </View>
 
       {/* Queue Tickets */}
+
       {loading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color="#2563EB" />
@@ -230,12 +271,14 @@ export default function AdminDashboard() {
         tickets.map((ticket) => (
           <View key={ticket.id} style={styles.ticketCard}>
             {/* Ticket Header */}
+
             <View style={styles.ticketHeader}>
               <Text style={styles.ticketNumber}>
                 {ticket.queueNumber || "No Number"}
               </Text>
 
               {/* Status Badge */}
+
               <View
                 style={[
                   styles.statusBadge,
@@ -250,6 +293,7 @@ export default function AdminDashboard() {
             </View>
 
             {/* Ticket Details */}
+
             <Text style={styles.business}>
               {ticket.business || "Unknown Business"}
             </Text>
@@ -269,6 +313,7 @@ export default function AdminDashboard() {
             </Text>
 
             {/* Updating Indicator */}
+
             {updatingId === ticket.id ? (
               <ActivityIndicator style={styles.actionLoading} color="#2563EB" />
             ) : (
@@ -317,7 +362,10 @@ export default function AdminDashboard() {
   );
 }
 
-// Styles
+// ---------------------------------------------
+// STYLES
+// ---------------------------------------------
+
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
@@ -331,6 +379,7 @@ const styles = StyleSheet.create({
   },
 
   // Header
+
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -378,6 +427,7 @@ const styles = StyleSheet.create({
   },
 
   // Section Titles
+
   sectionTitle: {
     fontSize: 19,
     fontWeight: "bold",
@@ -386,6 +436,7 @@ const styles = StyleSheet.create({
   },
 
   // Statistics
+
   statsContainer: {
     flexDirection: "row",
     gap: 10,
@@ -461,6 +512,7 @@ const styles = StyleSheet.create({
   },
 
   // Queue Header
+
   queueHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -481,6 +533,7 @@ const styles = StyleSheet.create({
   },
 
   // Loading
+
   loadingContainer: {
     alignItems: "center",
     paddingVertical: 35,
@@ -493,6 +546,7 @@ const styles = StyleSheet.create({
   },
 
   // Empty State
+
   emptyContainer: {
     backgroundColor: "#FFFFFF",
     padding: 25,
@@ -515,6 +569,7 @@ const styles = StyleSheet.create({
   },
 
   // Ticket Card
+
   ticketCard: {
     backgroundColor: "#FFFFFF",
     padding: 18,
@@ -537,6 +592,7 @@ const styles = StyleSheet.create({
   },
 
   // Status Badges
+
   statusBadge: {
     paddingHorizontal: 12,
     paddingVertical: 6,
@@ -577,6 +633,7 @@ const styles = StyleSheet.create({
   },
 
   // Action Buttons
+
   actions: {
     flexDirection: "row",
     gap: 10,
