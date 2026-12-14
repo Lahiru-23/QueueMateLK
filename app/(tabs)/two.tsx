@@ -17,6 +17,7 @@ import {
   getAppointments,
   updateAppointment,
 } from "@/services/appointmentService";
+import { demoCheckInAppointment } from "@/services/queueService";
 
 type Booking = {
   id: string;
@@ -33,6 +34,7 @@ export default function BookingsScreen() {
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<BookingFilter>("Upcoming");
+  const [checkingInId, setCheckingInId] = useState<string | null>(null);
 
   const loadBookings = async () => {
     try {
@@ -58,9 +60,7 @@ export default function BookingsScreen() {
       Upcoming: bookings.filter(
         (item) => item.status === "Pending" || item.status === "Confirmed",
       ).length,
-
       Completed: bookings.filter((item) => item.status === "Completed").length,
-
       Cancelled: bookings.filter((item) => item.status === "Cancelled").length,
     }),
     [bookings],
@@ -76,7 +76,81 @@ export default function BookingsScreen() {
     });
   }, [bookings, activeFilter]);
 
-  // Delete Appointment
+  // DEMO CHECK-IN
+  const handleDemoCheckIn = (booking: Booking) => {
+    Alert.alert(
+      "Demo Check-in",
+      `Check in for your appointment at ${booking.business}?\n\nThis demo option generates a queue number without scanning the business QR code.`,
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Check In",
+          onPress: async () => {
+            try {
+              setCheckingInId(booking.id);
+
+              const ticket = await demoCheckInAppointment(booking.id);
+
+              Alert.alert(
+                "Check-in Successful!",
+                `Your queue ticket has been created.\n\nQueue Number: ${ticket.queueNumber}\nQueue Position: ${ticket.queuePosition}\nStatus: ${ticket.status}`,
+                [
+                  {
+                    text: "View My Queue",
+                    onPress: () => router.push("/(tabs)/queue"),
+                  },
+                ],
+              );
+            } catch (error) {
+              console.error("Demo check-in error:", error);
+
+              const errorMessage = error instanceof Error ? error.message : "";
+
+              let message = "Unable to check in. Please try again.";
+
+              switch (errorMessage) {
+                case "APPOINTMENT_NOT_FOUND":
+                  message = "This appointment could not be found.";
+                  break;
+
+                case "UNAUTHORIZED_APPOINTMENT":
+                  message =
+                    "You are not authorized to check in for this appointment.";
+                  break;
+
+                case "CHECK_IN_DATE_MISMATCH":
+                  message = "You can only check in on your appointment date.";
+                  break;
+
+                case "APPOINTMENT_NOT_ACTIVE":
+                  message =
+                    "Only Pending or Confirmed appointments can check in.";
+                  break;
+
+                case "ALREADY_CHECKED_IN":
+                  message =
+                    "You have already checked in for this appointment. Please view My Queue.";
+                  break;
+
+                case "Please login to continue.":
+                  message = "Please login to continue.";
+                  break;
+              }
+
+              Alert.alert("Check-in Failed", message);
+            } finally {
+              setCheckingInId(null);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  // DELETE APPOINTMENT
   const handleDelete = (booking: Booking) => {
     Alert.alert(
       "Delete Appointment",
@@ -108,7 +182,7 @@ export default function BookingsScreen() {
     );
   };
 
-  // Cancel Appointment
+  // CANCEL APPOINTMENT
   const handleStatusUpdate = (booking: Booking) => {
     Alert.alert(
       "Cancel Appointment",
@@ -149,7 +223,7 @@ export default function BookingsScreen() {
     );
   };
 
-  // Complete Appointment
+  // COMPLETE APPOINTMENT
   const handleComplete = (booking: Booking) => {
     Alert.alert(
       "Complete Appointment",
@@ -189,7 +263,7 @@ export default function BookingsScreen() {
     );
   };
 
-  // Edit Appointment
+  // EDIT APPOINTMENT
   const handleEdit = (booking: Booking) => {
     router.push({
       pathname: "/book-appointment",
@@ -203,7 +277,7 @@ export default function BookingsScreen() {
     });
   };
 
-  // Status Badge Styling
+  // STATUS BADGE STYLING
   const getStatusStyle = (status: string) => {
     switch (status) {
       case "Confirmed":
@@ -248,7 +322,7 @@ export default function BookingsScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
-        {/* Header */}
+        {/* HEADER */}
         <View style={styles.header}>
           <View>
             <Text style={styles.heading}>My Bookings</Text>
@@ -272,7 +346,7 @@ export default function BookingsScreen() {
           </Pressable>
         </View>
 
-        {/* Booking Summary */}
+        {/* BOOKING SUMMARY */}
         <View style={styles.summaryCard}>
           <View style={styles.summaryIcon}>
             <Ionicons name="calendar" size={25} color="#FFFFFF" />
@@ -289,7 +363,7 @@ export default function BookingsScreen() {
           </View>
         </View>
 
-        {/* Filters */}
+        {/* FILTERS */}
         <View style={styles.filterHeader}>
           <Text style={styles.sectionTitle}>Your Appointments</Text>
           <Text style={styles.resultCount}>
@@ -338,7 +412,7 @@ export default function BookingsScreen() {
           })}
         </View>
 
-        {/* Loading / Empty State / Booking Cards */}
+        {/* LOADING / EMPTY STATE / BOOKINGS */}
         {loading ? (
           <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={theme.colors.primary} />
@@ -378,9 +452,15 @@ export default function BookingsScreen() {
           filteredBookings.map((booking) => {
             const statusStyle = getStatusStyle(booking.status);
 
+            // SHOW BUTTON FOR PENDING OR CONFIRMED BOOKINGS
+            const canCheckIn =
+              booking.status === "Pending" || booking.status === "Confirmed";
+
+            const isCheckingIn = checkingInId === booking.id;
+
             return (
               <View key={booking.id} style={styles.bookingCard}>
-                {/* Business Information */}
+                {/* BUSINESS INFORMATION */}
                 <View style={styles.cardTop}>
                   <View style={styles.businessIcon}>
                     <Ionicons
@@ -410,7 +490,7 @@ export default function BookingsScreen() {
 
                 <View style={styles.divider} />
 
-                {/* Date and Time */}
+                {/* DATE AND TIME */}
                 <View style={styles.detailsContainer}>
                   <View style={styles.detailItem}>
                     <View style={styles.detailIcon}>
@@ -443,7 +523,7 @@ export default function BookingsScreen() {
                   </View>
                 </View>
 
-                {/* Booking ID */}
+                {/* BOOKING ID */}
                 <View style={styles.bookingIdRow}>
                   <Text style={styles.bookingIdLabel}>BOOKING ID</Text>
                   <Text style={styles.bookingId} numberOfLines={1}>
@@ -451,7 +531,48 @@ export default function BookingsScreen() {
                   </Text>
                 </View>
 
-                {/* Actions */}
+                {/* DEMO CHECK-IN */}
+                {canCheckIn && (
+                  <View style={styles.demoSection}>
+                    <View style={styles.demoInfo}>
+                      <Ionicons
+                        name="information-circle-outline"
+                        size={17}
+                        color={theme.colors.primary}
+                      />
+                      <Text style={styles.demoInfoText}>
+                        Demo check-in is available for this appointment.
+                        Check-in is only accepted on the appointment date.
+                      </Text>
+                    </View>
+
+                    <Pressable
+                      style={[
+                        styles.demoCheckInButton,
+                        isCheckingIn && styles.disabledButton,
+                      ]}
+                      onPress={() => handleDemoCheckIn(booking)}
+                      disabled={checkingInId !== null}
+                      accessibilityRole="button"
+                    >
+                      {isCheckingIn ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Ionicons
+                          name="ticket-outline"
+                          size={19}
+                          color="#FFFFFF"
+                        />
+                      )}
+
+                      <Text style={styles.demoCheckInText}>
+                        {isCheckingIn ? "Checking In..." : "Demo Check-in"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+
+                {/* ACTIONS */}
                 <View style={styles.actionRow}>
                   {booking.status !== "Cancelled" &&
                     booking.status !== "Completed" && (
@@ -515,7 +636,7 @@ export default function BookingsScreen() {
           })
         )}
 
-        {/* Refresh Button */}
+        {/* REFRESH BUTTON */}
         {!loading && (
           <Pressable
             style={styles.refreshButton}
@@ -873,6 +994,47 @@ const styles = StyleSheet.create({
     textAlign: "right",
     fontSize: 10,
     color: theme.colors.textSecondary,
+  },
+
+  demoSection: {
+    marginTop: 15,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: "#F0F5FF",
+    gap: 10,
+  },
+
+  demoInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+
+  demoInfoText: {
+    flex: 1,
+    fontSize: 11,
+    lineHeight: 16,
+    color: theme.colors.primary,
+  },
+
+  demoCheckInButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: theme.colors.primary,
+    paddingVertical: 13,
+    borderRadius: 10,
+  },
+
+  demoCheckInText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#FFFFFF",
+  },
+
+  disabledButton: {
+    opacity: 0.6,
   },
 
   actionRow: {
