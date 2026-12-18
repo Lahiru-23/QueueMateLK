@@ -53,3 +53,7 @@ yarn-error.*
 
 # Build inspection output
 build-inspect/
+
+.env
+.env.*
+!.env.example
